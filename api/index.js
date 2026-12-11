@@ -1,9 +1,11 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 const dbConnect = require('./lib/dbConnect');
 
 // Load .env only in local dev (Vercel injects env vars directly in production)
 if (process.env.NODE_ENV !== 'production') {
+  require('dotenv').config({ path: path.join(__dirname, '../server/.env') });
   require('dotenv').config();
 }
 
@@ -60,6 +62,15 @@ app.set('io', mockIO);
 app.use('/api/auth',          require('../server/routes/auth.routes'));
 app.use('/api/packages',      require('../server/routes/package.routes'));
 app.use('/api/notifications', require('../server/routes/notification.routes'));
+
+// ── Error Handling Middleware ─────────────────────────────────────────────────
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ msg: 'Invalid JSON request body' });
+  }
+  console.error('Unhandled API error:', err && err.message ? err.message : err);
+  res.status(500).json({ msg: 'Internal server error' });
+});
 
 // ── Export for Vercel serverless ──────────────────────────────────────────────
 module.exports = app;
