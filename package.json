@@ -2,7 +2,7 @@
     "name": "modulehub-root",
     "private": true,
     "engines": {
-        "node": "20.x"
+        "node": "24.x"
     },
     "scripts": {
         "install-client": "cd client && npm install",
@@ -16,7 +16,7 @@
         "dotenv": "^17.2.3",
         "express": "^5.2.1",
         "jsonwebtoken": "^9.0.2",
-        "mongoose": "^8.20.3",
+        "mongoose": "^9.13.4",
         "socket.io": "^4.8.1"
     }
 }
