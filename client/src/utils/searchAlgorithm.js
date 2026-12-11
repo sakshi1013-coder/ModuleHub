@@ -108,8 +108,8 @@ const calculateRelevanceScore = (pkg, query, tokens) => {
         score += 20;
     }
 
-    // Recency boost (newer packages get slight boost)
-    if (pkg.updatedAt) {
+    // Recency boost (only apply when there was an actual match)
+    if (score > 0 && pkg.updatedAt) {
         const daysSinceUpdate = (Date.now() - new Date(pkg.updatedAt).getTime()) / (1000 * 60 * 60 * 24);
         if (daysSinceUpdate < 7) score += 5;
         else if (daysSinceUpdate < 30) score += 2;
