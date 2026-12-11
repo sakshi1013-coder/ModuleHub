@@ -10,13 +10,28 @@
  * and await it fully before any query runs — eliminating the
  * "buffering timed out" error.
  */
-const mongoose = require('mongoose');
+const path = require('path');
+
+// Resolve mongoose from server/ first so dbConnect and server/models/* always
+// share the exact same Mongoose singleton (even when server/node_modules exists),
+// falling back to the root node_modules if server/node_modules is absent.
+const mongoosePath = require.resolve('mongoose', {
+  paths: [path.join(__dirname, '../../server'), __dirname],
+});
+const mongoose = require(mongoosePath);
 
 // Module-level cache — survives across warm invocations of the same instance
 let cached = global._mongooseCache;
 
 if (!cached) {
   cached = global._mongooseCache = { conn: null, promise: null };
+}
+
+function sanitizeErrorMessage(message) {
+  if (!message || typeof message !== 'string') {
+    return 'Unknown database connection error';
+  }
+  return message.replace(/mongodb(\+srv)?:\/\/[^\s'"]+/gi, 'mongodb://<redacted>');
 }
 
 function validateMongoUri(uri) {
@@ -55,6 +70,9 @@ async function dbConnect() {
 
   // Clear stale cached connection if Mongoose disconnected between warm invocations
   if (cached.conn && mongoose.connection.readyState !== 1) {
+    console.warn(
+      `[dbConnect] Stale connection detected (readyState=${mongoose.connection.readyState}); reconnecting...`
+    );
     cached.conn = null;
   }
 
@@ -66,24 +84,45 @@ async function dbConnect() {
       socketTimeoutMS: 45000,
     };
 
-    console.log('Opening new MongoDB connection...');
+    console.log(`[dbConnect] Opening new MongoDB connection (readyState=${mongoose.connection.readyState})...`);
     cached.promise = mongoose
       .connect(MONGODB_URI, opts)
       .then((mongooseInstance) => {
-        console.log('MongoDB connected successfully');
+        console.log(`[dbConnect] MongoDB connected successfully (readyState=${mongooseInstance.connection.readyState})`);
         return mongooseInstance;
       })
       .catch((err) => {
         // Reset cache on failure so the next request retries
         cached.promise = null;
         cached.conn = null;
-        console.error('MongoDB connection failed:', err.message);
-        throw err;
+        const safeMessage = sanitizeErrorMessage(err.message);
+        console.error(
+          `[dbConnect] MongoDB connection failed (readyState=${mongoose.connection.readyState}):`,
+          safeMessage
+        );
+        throw new Error(safeMessage);
       });
   }
 
-  cached.conn = await cached.promise;
+  try {
+    cached.conn = await cached.promise;
+  } catch (err) {
+    cached.promise = null;
+    cached.conn = null;
+    throw err;
+  }
+
+  if (mongoose.connection.readyState !== 1) {
+    const state = mongoose.connection.readyState;
+    cached.promise = null;
+    cached.conn = null;
+    throw new Error(`MongoDB connection is not ready after connect (readyState=${state})`);
+  }
+
   return cached.conn;
 }
+
+dbConnect.mongoose = mongoose;
+dbConnect.getReadyState = () => mongoose.connection.readyState;
 
 module.exports = dbConnect;

@@ -170,15 +170,53 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
         expect(res.body.user.email).toBe('login@corp.com');
     });
 
-    it('should return 503 on Vercel serverless API when MONGODB_URI is missing or has placeholder text', async () => {
+    it('should share the exact same Mongoose instance between dbConnect and models', () => {
+        expect(dbConnect.mongoose).toBe(User.base);
+        expect(dbConnect.mongoose).toBe(Company.base);
+        expect(dbConnect.mongoose).toBe(mongoose);
+    });
+
+    it('should connect via Vercel api/index.js from disconnected state and register a user without buffering timeout', async () => {
+        await mongoose.connection.close();
+        global._mongooseCache = { conn: null, promise: null };
+        expect(dbConnect.getReadyState()).toBe(0);
+
+        const res = await request(apiApp)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'company',
+                companyName: 'Serverless Corp',
+                email: 'serverless@corp.com',
+                password: 'password123',
+            });
+
+        expect(res.statusCode).toBe(200);
+        expect(dbConnect.getReadyState()).toBe(1);
+        expect(res.body).toHaveProperty('token');
+        expect(res.body).toHaveProperty('companyCode');
+
+        const loginRes = await request(apiApp)
+            .post('/api/auth/login')
+            .send({
+                email: 'serverless@corp.com',
+                password: 'password123',
+            });
+
+        expect(loginRes.statusCode).toBe(200);
+        expect(loginRes.body).toHaveProperty('token');
+    });
+
+    it('should return 503 on Vercel serverless API when MONGODB_URI is missing or has placeholder text, and clear failed promise for retry', async () => {
         const prevUri = process.env.MONGODB_URI;
         const prevCache = global._mongooseCache;
 
         try {
+            await mongoose.connection.close();
             global._mongooseCache = { conn: null, promise: null };
             delete process.env.MONGODB_URI;
 
             await expect(dbConnect()).rejects.toThrow(/MONGODB_URI environment variable is missing/);
+            expect(global._mongooseCache.promise).toBeNull();
 
             const missingRes = await request(apiApp)
                 .post('/api/auth/register')
@@ -195,9 +233,13 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
             expect(placeholderRes.statusCode).toBe(503);
             expect(placeholderRes.body.error).toMatch(/unreplaced placeholder text/i);
             expect(placeholderRes.body.error).not.toContain('mongodb+srv://');
+            expect(global._mongooseCache.promise).toBeNull();
         } finally {
             process.env.MONGODB_URI = prevUri;
             global._mongooseCache = prevCache;
+            if (mongoose.connection.readyState === 0) {
+                await mongoose.connect(prevUri);
+            }
         }
     });
 

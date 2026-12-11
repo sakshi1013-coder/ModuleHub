@@ -38,7 +38,8 @@ app.use(async (req, res, next) => {
     await dbConnect();
     next();
   } catch (err) {
-    console.error('DB connection middleware error:', err.message);
+    const readyState = typeof dbConnect.getReadyState === 'function' ? dbConnect.getReadyState() : 'unknown';
+    console.error(`DB connection middleware error (readyState=${readyState}):`, err.message);
     res.status(503).json({
       msg: 'Database unavailable. Please configure MONGODB_URI in Vercel project settings.',
       error: err.message
