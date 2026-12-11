@@ -206,6 +206,33 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
         expect(loginRes.body).toHaveProperty('token');
     });
 
+    it('should reconnect cleanly when a warm container has stale cached.conn and cached.promise after disconnect', async () => {
+        await mongoose.connection.close();
+        global._mongooseCache = { conn: null, promise: null };
+
+        await dbConnect();
+        expect(global._mongooseCache.conn).toBeTruthy();
+        expect(global._mongooseCache.promise).toBeTruthy();
+        expect(dbConnect.getReadyState()).toBe(1);
+
+        // Simulate idle socket disconnect on a warm serverless container
+        await mongoose.connection.close();
+        expect(dbConnect.getReadyState()).toBe(0);
+
+        const res = await request(apiApp)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'company',
+                companyName: 'Warm Reconnect Corp',
+                email: 'warm@corp.com',
+                password: 'password123',
+            });
+
+        expect(res.statusCode).toBe(200);
+        expect(dbConnect.getReadyState()).toBe(1);
+        expect(res.body).toHaveProperty('token');
+    });
+
     it('should return 503 on Vercel serverless API when MONGODB_URI is missing or has placeholder text, and clear failed promise for retry', async () => {
         const prevUri = process.env.MONGODB_URI;
         const prevCache = global._mongooseCache;
