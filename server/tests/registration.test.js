@@ -165,7 +165,66 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
         expect(res.body.msg).toBe('Password is required');
     });
 
-    it('should return 400 validation error for invalid company code', async () => {
+    it('should return 400 validation error for empty or whitespace company code and not create user', async () => {
+        const emptyRes = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'employee',
+                name: 'No Code Employee',
+                email: 'nocode@corp.com',
+                password: 'password123',
+                companyCode: '',
+            });
+
+        expect(emptyRes.statusCode).toBe(400);
+        expect(emptyRes.body.msg).toBe('Company Code is required');
+
+        const spaceRes = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'employee',
+                name: 'Space Code Employee',
+                email: 'spacecode@corp.com',
+                password: 'password123',
+                companyCode: '   ',
+            });
+
+        expect(spaceRes.statusCode).toBe(400);
+        expect(spaceRes.body.msg).toBe('Company Code is required');
+
+        const created = await User.findOne({ email: { $in: ['nocode@corp.com', 'spacecode@corp.com'] } });
+        expect(created).toBeNull();
+    });
+
+    it('should trim leading/trailing spaces on valid company code and accept employee signup', async () => {
+        const companyRes = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'company',
+                companyName: 'Trim Labs',
+                email: 'founder@trimlabs.com',
+                password: 'password123',
+            });
+
+        const paddedCode = `  ${companyRes.body.companyCode.toLowerCase()}  `;
+
+        const empRes = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'employee',
+                name: 'Trimmed Employee',
+                email: 'emp@trimlabs.com',
+                password: 'password123',
+                companyCode: paddedCode,
+                role: 'developer',
+            });
+
+        expect(empRes.statusCode).toBe(200);
+        expect(empRes.body).toHaveProperty('token');
+        expect(empRes.body.user.company).toBeTruthy();
+    });
+
+    it('should return 400 validation error for invalid company code and not create user', async () => {
         const res = await request(app)
             .post('/api/auth/register')
             .send({
@@ -178,6 +237,9 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
 
         expect(res.statusCode).toBe(400);
         expect(res.body.msg).toBe('Invalid Company Code');
+
+        const created = await User.findOne({ email: 'emp@corp.com' });
+        expect(created).toBeNull();
     });
 
     it('should login an existing user after registration', async () => {

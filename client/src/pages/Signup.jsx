@@ -30,16 +30,27 @@ const Signup = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        const trimmedEmail = email.trim();
+        const trimmedName = name.trim();
+        const trimmedCompanyCode = companyCode.trim().toUpperCase();
+        const trimmedCompanyName = companyName.trim();
+
+        if (accountType === 'employee' && !trimmedCompanyCode) {
+            toast.error('Company Code is required');
+            return;
+        }
+
         setLoading(true);
 
         // Prepare Payload
         const payload = {
             accountType,
-            email,
+            email: trimmedEmail,
             password,
             ...(accountType === 'employee'
-                ? { name, companyCode, role }
-                : { companyName, domain }
+                ? { name: trimmedName, companyCode: trimmedCompanyCode, role }
+                : { companyName: trimmedCompanyName, domain: domain.trim() }
             )
         };
 
