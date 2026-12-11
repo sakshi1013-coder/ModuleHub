@@ -40,9 +40,16 @@ exports.register = async (req, res) => {
             return res.status(400).json({ msg: 'Password must be at least 6 characters' });
         }
 
-        const effectiveUsername = String(username || name || normalizedEmail.split('@')[0]).trim();
-        if (effectiveUsername.length < 3) {
+        const hasExplicitUsername = typeof username === 'string' && username.trim().length > 0;
+        let effectiveUsername = String(
+            hasExplicitUsername ? username : (name || normalizedEmail.split('@')[0])
+        ).trim();
+
+        if (hasExplicitUsername && effectiveUsername.length < 3) {
             return res.status(400).json({ msg: 'Username must be at least 3 characters' });
+        }
+        if (!hasExplicitUsername && effectiveUsername.length < 3) {
+            effectiveUsername = `${effectiveUsername}_${Math.floor(100 + Math.random() * 900)}`;
         }
 
         const jwtSecret = process.env.JWT_SECRET;
@@ -51,15 +58,25 @@ exports.register = async (req, res) => {
             return res.status(500).json({ msg: 'Server configuration error' });
         }
 
-        // 1. Check if user email or username already exists
+        // 1. Check if user email already exists
         const existingUser = await User.findOne({ email: normalizedEmail });
         if (existingUser) {
             return res.status(400).json({ msg: 'User already exists' });
         }
 
+        // 2. Ensure unique username: reject only if caller explicitly chose a taken username;
+        //    otherwise disambiguate derived display names / email prefixes automatically.
         const existingUsername = await User.findOne({ username: effectiveUsername });
         if (existingUsername) {
-            return res.status(400).json({ msg: 'Username is already taken' });
+            if (hasExplicitUsername) {
+                return res.status(400).json({ msg: 'Username is already taken' });
+            }
+            const baseUsername = effectiveUsername;
+            let candidate = `${baseUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
+            while (await User.findOne({ username: candidate })) {
+                candidate = `${baseUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
+            }
+            effectiveUsername = candidate;
         }
 
         let company;

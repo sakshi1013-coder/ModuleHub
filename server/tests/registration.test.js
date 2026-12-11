@@ -107,6 +107,38 @@ describe('ModuleHub Registration & MongoDB Connectivity', () => {
         expect(res.body.msg).toMatch(/User already exists/);
     });
 
+    it('should allow two users with the same derived name or email prefix to register and log in', async () => {
+        const first = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'company',
+                companyName: 'Company One',
+                email: 'sakshi@companya.com',
+                password: 'password123',
+            });
+        expect(first.statusCode).toBe(200);
+
+        const second = await request(app)
+            .post('/api/auth/register')
+            .send({
+                accountType: 'company',
+                companyName: 'Company Two',
+                email: 'sakshi@companyb.com',
+                password: 'password456',
+            });
+        expect(second.statusCode).toBe(200);
+        expect(second.body.user.username).not.toBe(first.body.user.username);
+
+        const loginSecond = await request(app)
+            .post('/api/auth/login')
+            .send({
+                email: 'sakshi@companyb.com',
+                password: 'password456',
+            });
+        expect(loginSecond.statusCode).toBe(200);
+        expect(loginSecond.body).toHaveProperty('token');
+    });
+
     it('should return 400 validation error when email is missing', async () => {
         const res = await request(app)
             .post('/api/auth/register')
